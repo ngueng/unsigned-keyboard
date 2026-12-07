@@ -8,6 +8,7 @@ use std::{
 };
 use unsigned_resource_format::{
     container::{sha256_hex, write_zip, write_zip_storing, MAX_PACK_BYTES},
+    sign::{open_sign_pack, ENGINE_FILES as SIGN_ENGINE_FILES, MAX_SIGN_PACK_BYTES},
     speech::{open_speech_pack, MAX_SPEECH_PACK_BYTES, MODEL_FILE},
     translation::{open_translation_pack, ENGINE_FILES, MAX_TRANSLATION_PACK_BYTES},
     Pack, Payload, Requirement, ResourceKind, MANIFEST,
@@ -19,6 +20,7 @@ pub(crate) struct RegistryLimits {
     pub typing_pack: u64,
     pub speech_pack: u64,
     pub translation_pack: u64,
+    pub sign_pack: u64,
     pub typing_catalog: usize,
     pub model_catalog: usize,
 }
@@ -28,13 +30,14 @@ impl RegistryLimits {
         typing_pack: MAX_PACK_BYTES,
         speech_pack: MAX_SPEECH_PACK_BYTES,
         translation_pack: MAX_TRANSLATION_PACK_BYTES,
+        sign_pack: MAX_SIGN_PACK_BYTES,
         typing_catalog: 256 * 1024 * 1024,
         model_catalog: 1024 * 1024 * 1024,
     };
 
     /// Largest file any kind may have (translation models by default).
     fn max_model_pack(self) -> u64 {
-        self.translation_pack.max(self.speech_pack).max(self.typing_pack)
+        self.translation_pack.max(self.speech_pack).max(self.sign_pack).max(self.typing_pack)
     }
 
     /// Size limit of a kind: model packs have their own, typing packs 32 MiB by default.
@@ -42,6 +45,7 @@ impl RegistryLimits {
         match kind {
             ResourceKind::SpeechToText => self.speech_pack,
             ResourceKind::Translation => self.translation_pack,
+            ResourceKind::SignLanguage => self.sign_pack,
             _ => self.typing_pack,
         }
     }
@@ -139,6 +143,8 @@ fn source(path: &Path, limits: RegistryLimits) -> Result<Source, String> {
             write_zip_storing(&files, &[MODEL_FILE]).map_err(|e| e.to_string())?
         } else if manifest.kind == ResourceKind::Translation {
             write_zip_storing(&files, &ENGINE_FILES).map_err(|e| e.to_string())?
+        } else if manifest.kind == ResourceKind::SignLanguage {
+            write_zip_storing(&files, &SIGN_ENGINE_FILES).map_err(|e| e.to_string())?
         } else {
             write_zip(&files).map_err(|e| e.to_string())?
         }
@@ -161,6 +167,14 @@ fn source(path: &Path, limits: RegistryLimits) -> Result<Source, String> {
             return Err(format!("{}: translation models cannot require other packs", path.display()));
         }
         let pack = Pack { manifest: model.manifest, payload: Payload::Translation(model.header) };
+        return Ok(Source { pack, bytes });
+    }
+    if peeked.kind == ResourceKind::SignLanguage {
+        let model = open_sign_pack(std::io::Cursor::new(&bytes)).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !model.manifest.requires.is_empty() {
+            return Err(format!("{}: sign language models cannot require other packs", path.display()));
+        }
+        let pack = Pack { manifest: model.manifest, payload: Payload::SignLanguage(model.header) };
         return Ok(Source { pack, bytes });
     }
     if bytes.len() as u64 > limits.typing_pack {
@@ -269,7 +283,7 @@ pub(crate) fn build_with_limits(out: &Path, inputs: &[String], limits: RegistryL
         if chosen.len() > 64 {
             return Err("install closure exceeds 64 packs".into());
         }
-        if matches!(m.kind, ResourceKind::SpeechToText | ResourceKind::Translation) {
+        if matches!(m.kind, ResourceKind::SpeechToText | ResourceKind::Translation | ResourceKind::SignLanguage) {
             continue; // verified by the streamed model check; no dependencies, not a typing-store pack
         }
         // The exact shared resolver checks payload/dependency kinds, scripts and cross-references too.
@@ -322,13 +336,22 @@ pub(crate) fn build_with_limits(out: &Path, inputs: &[String], limits: RegistryL
                 version: m.version.clone(),
                 kind: m.kind,
                 name: m.name.clone(),
-                languages: match (&m.speech_to_text, &m.translation) {
-                    (Some(speech), _) => speech.languages.clone(),
-                    (_, Some(translation)) => {
+                languages: match (&m.speech_to_text, &m.translation, &m.sign_language) {
+                    (Some(speech), _, _) => speech.languages.clone(),
+                    (_, Some(translation), _) => {
                         let mut all = translation.source_languages.clone();
                         for language in &translation.target_languages {
                             if !all.contains(language) {
                                 all.push(language.clone());
+                            }
+                        }
+                        all
+                    }
+                    (_, _, Some(sign)) => {
+                        let mut all = vec![sign.sign_language.clone()];
+                        if let Some(out) = &sign.output_language {
+                            if !all.contains(out) {
+                                all.push(out.clone());
                             }
                         }
                         all

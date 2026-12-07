@@ -26,7 +26,7 @@ use std::process::ExitCode;
 
 use serde::Deserialize;
 use unsigned_resource_format::container::{build_pack, manifest_json, sha256_hex, write_zip_storing};
-use unsigned_resource_format::{sources, speech, translation};
+use unsigned_resource_format::{sign, sources, speech, translation};
 use unsigned_resource_format::index::{Index, IndexEntry};
 use unsigned_resource_format::registry_sig::{verify_catalog_signature, UNSIGNED_REGISTRY_PUBKEY};
 use unsigned_resource_format::{version_matches, Manifest, Pack, ResourceKind, FORMAT_VERSION, MANIFEST};
@@ -205,6 +205,11 @@ fn zip(dir: &Path, out: &Path) -> Result<(), String> {
         translation::open_translation_pack(std::io::Cursor::new(&bytes)).map_err(|e| e.to_string())?;
         return fs::write(out, bytes).map_err(|e| e.to_string());
     }
+    if pack.manifest.kind == ResourceKind::SignLanguage {
+        let bytes = write_zip_storing(&files, &sign::ENGINE_FILES).map_err(|e| e.to_string())?;
+        sign::open_sign_pack(std::io::Cursor::new(&bytes)).map_err(|e| e.to_string())?;
+        return fs::write(out, bytes).map_err(|e| e.to_string());
+    }
     let bytes = unsigned_resource_format::container::write_zip(&files).map_err(|e| e.to_string())?;
     fs::write(out, bytes).map_err(|e| e.to_string())
 }
@@ -380,6 +385,7 @@ mod tests {
             typing_pack: 16 * 1024,
             speech_pack: 64 * 1024,
             translation_pack: 128 * 1024,
+            sign_pack: 64 * 1024,
             typing_catalog: 64 * 1024,
             model_catalog: 256 * 1024,
         };
@@ -432,6 +438,7 @@ mod tests {
             typing_pack: 16 * 1024,
             speech_pack: 32 * 1024,
             translation_pack: 128 * 1024,
+            sign_pack: 64 * 1024,
             typing_catalog: 64 * 1024,
             model_catalog: 256 * 1024,
         };
@@ -490,6 +497,62 @@ mod tests {
         broken["translation"]["target_languages"] = serde_json::json!(["bn"]);
         fs::write(dir.join("pack.json"), serde_json::to_vec_pretty(&broken).unwrap()).unwrap();
         assert!(registry::build_with_limits(&base.join("bad"), &[dir.to_string_lossy().into()], limits).unwrap_err().contains("has no ben_Beng tag"));
+        assert!(!base.join("bad/catalog.json").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn sign_language_model_packs_are_stored_verified_and_published() {
+        let base = std::env::temp_dir().join(format!("packtool-sign-{}", std::process::id()));
+        let dir = base.join("src/org.example.sign.isl");
+        fs::create_dir_all(&dir).unwrap();
+        let limits = registry::RegistryLimits {
+            typing_pack: 16 * 1024,
+            speech_pack: 32 * 1024,
+            translation_pack: 128 * 1024,
+            sign_pack: 64 * 1024,
+            typing_catalog: 64 * 1024,
+            model_catalog: 256 * 1024,
+        };
+        let mut model = vec![0x1c, 0x00, 0x00, 0x00, b'T', b'F', b'L', b'3'];
+        model.resize(20 * 1024, 5);
+        let labels = br#"["A", "B", "C"]"#.to_vec();
+        let files: Vec<(&str, Vec<u8>)> = vec![
+            ("model.tflite", model.clone()),
+            ("labels.json", labels),
+            ("LICENSE", b"MIT".to_vec()),
+        ];
+        for (name, data) in &files {
+            fs::write(dir.join(name), data).unwrap();
+        }
+        let manifest = serde_json::json!({
+            "format_version": 2, "id": "org.example.sign.isl", "kind": "sign_language", "version": "1.0.0",
+            "name": "ISL Fingerspelling", "license": "MIT", "attribution": "test", "engine": {"abi": 1},
+            "files": files.iter().map(|(name, data)| serde_json::json!({"path": name, "sha256": sha256_hex(data), "size": data.len()})).collect::<Vec<_>>(),
+            "sign_language": {
+                "runtime": "tflite",
+                "sign_language": "ins",
+                "output_language": "en",
+                "mode": "static_hand2d",
+                "preprocessing": "hand21_xy_wrist_norm"
+            }
+        });
+        fs::write(dir.join("pack.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+        let zipped = base.join("sign.zip");
+        zip(&dir, &zipped).unwrap();
+        let pack = sign::open_sign_pack(fs::File::open(&zipped).unwrap()).unwrap();
+        assert_eq!(pack.model_size, model.len() as u64);
+        assert_eq!(pack.labels, vec!["A", "B", "C"]);
+        let catalog = base.join("catalog");
+        registry::build_with_limits(&catalog, &[dir.to_string_lossy().into()], limits).unwrap();
+        let index: serde_json::Value = serde_json::from_slice(&fs::read(catalog.join("catalog.json")).unwrap()).unwrap();
+        let entry = &index["packs"][0];
+        assert_eq!(entry["kind"], "sign_language");
+        assert_eq!(entry["languages"], serde_json::json!(["ins", "en"]));
+        let object = catalog.join("objects").join(format!("{}.zip", entry["sha256"].as_str().unwrap()));
+        assert_eq!(fs::read(&object).unwrap(), fs::read(&zipped).unwrap());
+        fs::write(dir.join("model.tflite"), [&model[..100], &[0u8], &model[101..]].concat()).unwrap();
+        assert!(registry::build_with_limits(&base.join("bad"), &[dir.to_string_lossy().into()], limits).unwrap_err().contains("model.tflite"));
         assert!(!base.join("bad/catalog.json").exists());
         fs::remove_dir_all(base).unwrap();
     }

@@ -118,6 +118,9 @@ impl std::fmt::Display for PackManagerError {
                 ResourceKind::Translation => {
                     write!(f, "{name} is a translation model; install it from translation settings")
                 }
+                ResourceKind::SignLanguage => {
+                    write!(f, "{name} is a sign language model; install it from sign language settings")
+                }
                 _ => write!(f, "{name} is not a typing pack"),
             },
             Self::KindMismatch { id } => write!(f, "{id} is already used by a different kind of pack"),
@@ -287,6 +290,9 @@ impl PackManager {
         }
         if pack.kind() == ResourceKind::Translation {
             return Err(unsigned_resource_format::ValidationError::new("kind", "translation models are not typing packs").into());
+        }
+        if pack.kind() == ResourceKind::SignLanguage {
+            return Err(unsigned_resource_format::ValidationError::new("kind", "sign language models are not typing packs").into());
         }
         let info = pack.info();
         self.imported.insert(pack.manifest.id.clone(), Source { bytes, manifest: pack.manifest, removable: true });
@@ -644,7 +650,7 @@ impl PackManager {
         let mut packs: Vec<(Pack, Vec<u8>)> = Vec::new();
         for file in files {
             let pack = Pack::from_zip(&file)?;
-            if matches!(pack.kind(), ResourceKind::SpeechToText | ResourceKind::Translation) {
+            if matches!(pack.kind(), ResourceKind::SpeechToText | ResourceKind::Translation | ResourceKind::SignLanguage) {
                 // Models stay out of the typing store: it would hold their bytes in memory.
                 return Err(PackManagerError::UnsupportedKind {
                     name: pack.manifest.name.clone(),

@@ -29,6 +29,7 @@ fn manifest(kind: ResourceKind) -> Manifest {
         theme: None,
         speech_to_text: None,
         translation: None,
+        sign_language: None,
     }
 }
 
@@ -494,6 +495,99 @@ fn translation_manifests_need_supported_bare_languages_a_direction_and_their_sec
     assert!(check(&|m| m.translation = None).starts_with("translation: the translation section belongs to Translation packs only"));
     assert_eq!(check(&|m| { m.language = Some("hi".into()); m.script = Some("Deva".into()); }),
         "language: translation packs list languages in the translation section");
+}
+
+fn fake_tflite() -> Vec<u8> {
+    let mut bytes = vec![0x1c, 0x00, 0x00, 0x00];
+    bytes.extend_from_slice(b"TFL3");
+    bytes.extend_from_slice(&[0u8; 64]);
+    bytes
+}
+
+fn sign_manifest(model: &[u8], labels: &[u8]) -> Manifest {
+    Manifest {
+        id: "in.unsigned.sign.ase.fingerspell".into(),
+        name: "ASL Fingerspelling".into(),
+        files: vec![
+            PackFile { path: sign::MODEL_FILE.into(), sha256: container::sha256_hex(model), size: model.len() as u64 },
+            PackFile { path: sign::LABELS_FILE.into(), sha256: container::sha256_hex(labels), size: labels.len() as u64 },
+        ],
+        sign_language: Some(SignOptions {
+            runtime: sign::RUNTIME_TFLITE.into(),
+            sign_language: "ase".into(),
+            output_language: Some("en".into()),
+            mode: SignMode::StaticHand2d,
+            preprocessing: SignPreprocessing::Hand21XyWristNorm,
+            confidence_threshold: 0.70,
+            hold_ms: 700,
+            cooldown_ms: 500,
+            smoothing_window: 5,
+            sequence_length: None,
+            uppercase_output: false,
+        }),
+        ..manifest(ResourceKind::SignLanguage)
+    }
+}
+
+#[test]
+fn sign_packs_are_verified_in_place_and_expose_model_region_and_labels() {
+    let model = fake_tflite();
+    let labels = br#"["A","B","C"]"#.to_vec();
+    let m = sign_manifest(&model, &labels);
+    let all = vec![
+        (MANIFEST.to_string(), container::manifest_json(&m).unwrap().into_bytes()),
+        (sign::MODEL_FILE.to_string(), model.clone()),
+        (sign::LABELS_FILE.to_string(), labels.clone()),
+    ];
+    let bytes = container::write_zip_storing(&all, &sign::ENGINE_FILES).unwrap();
+    let pack = sign::open_sign_pack(std::io::Cursor::new(&bytes)).unwrap();
+    assert_eq!(&bytes[pack.model_offset as usize..(pack.model_offset + pack.model_size) as usize], model.as_slice());
+    assert_eq!(&bytes[pack.labels_offset as usize..(pack.labels_offset + pack.labels_size) as usize], labels.as_slice());
+    assert_eq!(pack.labels, vec!["A", "B", "C"]);
+    assert_eq!(pack.header.identifier, "TFL3");
+    assert_eq!(pack.sha256, container::sha256_hex(&bytes));
+    assert!(matches!(Pack::from_zip(&bytes).unwrap().payload, Payload::SignLanguage(h) if h.identifier == "TFL3"));
+}
+
+#[test]
+fn sign_packs_refuse_compressed_bad_header_bad_labels_and_invalid_options() {
+    let model = fake_tflite();
+    let labels = br#"["A","B"]"#.to_vec();
+    let m = sign_manifest(&model, &labels);
+    let all = vec![
+        (MANIFEST.to_string(), container::manifest_json(&m).unwrap().into_bytes()),
+        (sign::MODEL_FILE.to_string(), model.clone()),
+        (sign::LABELS_FILE.to_string(), labels.clone()),
+    ];
+    let compressed = container::write_zip(&all).unwrap();
+    assert_eq!(
+        sign::open_sign_pack(std::io::Cursor::new(&compressed)).unwrap_err().to_string(),
+        "model.tflite: must be stored uncompressed in the ZIP"
+    );
+
+    let bad_model = b"not a tflite file".to_vec();
+    let m_bad = sign_manifest(&bad_model, &labels);
+    let bad_zip = container::write_zip_storing(&[
+        (MANIFEST.to_string(), container::manifest_json(&m_bad).unwrap().into_bytes()),
+        (sign::MODEL_FILE.to_string(), bad_model),
+        (sign::LABELS_FILE.to_string(), labels.clone()),
+    ], &sign::ENGINE_FILES).unwrap();
+    assert_eq!(
+        sign::open_sign_pack(std::io::Cursor::new(&bad_zip)).unwrap_err().to_string(),
+        "model.tflite: is not a TFLite model (missing TFL3 identifier)"
+    );
+
+    let check = |edit: &dyn Fn(&mut Manifest)| {
+        let mut m = sign_manifest(&model, &labels);
+        edit(&mut m);
+        m.validate().map(|_| String::new()).unwrap_or_else(|e| e.to_string())
+    };
+    assert_eq!(check(&|_| {}), "");
+    assert_eq!(check(&|m| m.sign_language.as_mut().unwrap().runtime = "onnx".into()), "sign_language.runtime: must be \"tflite\"");
+    assert_eq!(check(&|m| m.sign_language.as_mut().unwrap().sign_language = "ase-US".into()), "sign_language.sign_language: must be a bare language subtag such as \"ase\" or \"ins\"");
+    assert_eq!(check(&|m| m.sign_language.as_mut().unwrap().mode = SignMode::Sequence), "sign_language.sequence_length: sequence mode requires sequence_length in 2–256");
+    assert_eq!(check(&|m| { m.sign_language.as_mut().unwrap().mode = SignMode::Sequence; m.sign_language.as_mut().unwrap().sequence_length = Some(16); }), "");
+    assert_eq!(check(&|m| { m.language = Some("en".into()); m.script = Some("Latn".into()); }), "language: sign_language packs list languages in the sign_language section");
 }
 
 fn scheme_error(edit: impl FnOnce(&mut TransliterationSchema)) -> String {

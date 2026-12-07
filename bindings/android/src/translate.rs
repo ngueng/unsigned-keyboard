@@ -86,6 +86,48 @@ pub extern "C" fn Java_in_unsigned_keyboard_Engine_translationPack(
     })
 }
 
+#[no_mangle]
+pub extern "C" fn Java_in_unsigned_keyboard_Engine_signPack(
+    mut env: JNIEnv,
+    _class: JClass,
+    path: JString,
+) -> jstring {
+    jni_catch(&mut env, std::ptr::null_mut(), |env| {
+        let path = string(env, &path);
+        let result = std::fs::File::open(&path)
+            .map_err(|e| format!("sign language model file: {e}"))
+            .and_then(|file| {
+                transliterator::format::sign::open_sign_pack(std::io::BufReader::new(file))
+                    .map_err(|e| e.to_string())
+            })
+            .and_then(|pack| {
+                let options = pack
+                    .manifest
+                    .sign_language
+                    .as_ref()
+                    .ok_or_else(|| "sign language pack missing sign_language metadata".to_string())?;
+                Ok(json!({
+                    "id": pack.manifest.id, "version": pack.manifest.version, "name": pack.manifest.name,
+                    "license": pack.manifest.license, "attribution": pack.manifest.attribution,
+                    "runtime": options.runtime, "sign_language": options.sign_language,
+                    "output_language": options.output_language,
+                    "mode": options.mode, "preprocessing": options.preprocessing,
+                    "confidence_threshold": options.confidence_threshold,
+                    "hold_ms": options.hold_ms, "cooldown_ms": options.cooldown_ms,
+                    "smoothing_window": options.smoothing_window,
+                    "sequence_length": options.sequence_length,
+                    "uppercase_output": options.uppercase_output,
+                    "labels": pack.labels,
+                    "model_offset": pack.model_offset, "model_size": pack.model_size,
+                    "labels_offset": pack.labels_offset, "labels_size": pack.labels_size,
+                    "sha256": pack.sha256, "size": pack.size,
+                })
+                .to_string())
+            });
+        result_string(env, result)
+    })
+}
+
 /// IndicTrans2 input for `text`: JSON {source_tag, target_tag, target, segments:[{source,…}]}.
 #[no_mangle]
 pub extern "C" fn Java_in_unsigned_keyboard_Engine_translationPrepare(

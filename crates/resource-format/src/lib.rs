@@ -31,6 +31,7 @@ pub mod layout;
 pub mod literal;
 pub mod model_pack;
 pub mod registry_sig;
+pub mod sign;
 pub mod sources;
 pub mod speech;
 pub mod theme;
@@ -49,6 +50,7 @@ pub use layout::{
     Composition, FrameAction, FrameKey, KeyAction, KeyboardLayout, LayoutInput, LayoutKey, LayoutOptions, LayoutPage,
     LayoutRole, LayoutRow, ShiftedKey,
 };
+pub use sign::{SignMode, SignOptions, SignPreprocessing, TfliteHeader};
 pub use speech::{SpeechOptions, WhisperHeader};
 pub use theme::{Appearance, Theme, ThemeOptions};
 pub use translation::{Ct2Header, TranslationOptions};
@@ -90,6 +92,7 @@ pub enum ResourceKind {
     Theme,
     SpeechToText,
     Translation,
+    SignLanguage,
 }
 
 impl ResourceKind {
@@ -111,6 +114,7 @@ impl ResourceKind {
             Self::Theme => &["tokens.json"],
             Self::SpeechToText => &[speech::MODEL_FILE],
             Self::Translation => &translation::ENGINE_FILES,
+            Self::SignLanguage => &sign::ENGINE_FILES,
             Self::InputMethod => &[],
         }
     }
@@ -212,6 +216,8 @@ pub struct Manifest {
     pub speech_to_text: Option<SpeechOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translation: Option<TranslationOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sign_language: Option<SignOptions>,
 }
 
 const ISO_15924: &str = include_str!("../data/iso15924.txt");
@@ -380,6 +386,13 @@ impl Manifest {
             translation.validate()?;
             if self.language.is_some() {
                 return Err(ValidationError::new("language", "translation packs list languages in the translation section"));
+            }
+        }
+        section(self.sign_language.is_some(), "sign_language", ResourceKind::SignLanguage)?;
+        if let Some(sign) = &self.sign_language {
+            sign.validate()?;
+            if self.language.is_some() {
+                return Err(ValidationError::new("language", "sign_language packs list languages in the sign_language section"));
             }
         }
         if let Some(method) = &self.input_method {
@@ -625,6 +638,8 @@ pub enum Payload {
     SpeechToText(WhisperHeader),
     /// Metadata only, like speech models.
     Translation(Ct2Header),
+    /// Metadata only, like speech models.
+    SignLanguage(TfliteHeader),
 }
 
 #[derive(Debug, Clone)]
@@ -771,6 +786,10 @@ impl Pack {
                     required(translation::TARGET_VOCABULARY),
                 )?;
                 Payload::Translation(translation::parse_ct2_header(required(translation::MODEL_FILE))?)
+            }
+            ResourceKind::SignLanguage => {
+                sign::parse_labels(required(sign::LABELS_FILE))?;
+                Payload::SignLanguage(sign::parse_tflite_header(required(sign::MODEL_FILE))?)
             }
         })
     }

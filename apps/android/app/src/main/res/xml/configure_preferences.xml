@@ -55,6 +55,12 @@
             android:summary="@string/settings_voice_summary"
             app:iconSpaceReserved="false" />
         <Preference
+            android:key="sign_page"
+            android:persistent="false"
+            android:title="@string/toolbar_sign"
+            android:summary="@string/settings_sign_summary"
+            app:iconSpaceReserved="false" />
+        <Preference
             android:key="translate_page"
             android:persistent="false"
             android:title="@string/toolbar_translate"

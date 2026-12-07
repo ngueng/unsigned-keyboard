@@ -22,6 +22,8 @@ object Engine {
     external fun importedBytes(id: String): ByteArray?
     /** Stream-verifies a speech model pack file; JSON with its manifest and stored model region. */
     external fun speechPack(path: String): String
+    /** Stream-verifies a sign-language model pack file; JSON with manifest, options, labels and model region. */
+    external fun signPack(path: String): String
     /** Stream-verifies a translation model pack file; JSON with manifest, directions and file regions. */
     external fun translationPack(path: String): String
     /** IndicTrans2 model input for [text] (JSON); throws IllegalArgumentException for unsupported pairs. */

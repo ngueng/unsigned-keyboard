@@ -11,8 +11,9 @@ internal data class RegistryPack(
 ) {
     val voiceModel get() = kind == SPEECH
     val translationModel get() = kind == TRANSLATION
+    val signModel get() = kind == SIGN_LANGUAGE
     /** Model packs are kept out of the typing pack store and streamed to disk. */
-    val modelPack get() = voiceModel || translationModel
+    val modelPack get() = voiceModel || translationModel || signModel
 
     enum class UpdateStatus { AVAILABLE, UPDATE_AVAILABLE, CURRENT, NEWER_INSTALLED, NOT_FOUND }
 
@@ -57,11 +58,13 @@ internal data class RegistryPack(
     companion object {
         const val SPEECH = "speech_to_text"
         const val TRANSLATION = "translation"
+        const val SIGN_LANGUAGE = "sign_language"
         private val SEMVER_RE = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([0-9A-Za-z.-]+))?(?:\\+[0-9A-Za-z.-]+)?$")
 
         fun maxBytes(kind: String) = when (kind) {
             SPEECH -> `in`.unsigned.keyboard.voice.VoiceModels.MAX_PACK_BYTES
             TRANSLATION -> `in`.unsigned.keyboard.translate.TranslationModels.MAX_PACK_BYTES
+            SIGN_LANGUAGE -> `in`.unsigned.keyboard.sign.SignModels.MAX_PACK_BYTES
             else -> RegistryClient.MAX_BYTES
         }
 
@@ -87,7 +90,7 @@ internal data class RegistryPack(
             val version = json.getString("version")
             require(RegistryClient.validId(id) && RegistryClient.validVersion(version)) { "Invalid resource id/version" }
             val kind = json.getString("kind")
-            require(kind in setOf("theme", "keyboard_layout", "input_method", "dictionary", "transliteration", "emoji", "emoji_annotations", "cldr_data", "kaomoji", SPEECH, TRANSLATION))
+            require(kind in setOf("theme", "keyboard_layout", "input_method", "dictionary", "transliteration", "emoji", "emoji_annotations", "cldr_data", "kaomoji", SPEECH, TRANSLATION, SIGN_LANGUAGE))
             val size = json.getLong("size")
             require(size in 1..maxBytes(kind).toLong()) { "Invalid resource size" }
             val hash = json.getString("sha256")

@@ -27,6 +27,7 @@ import `in`.unsigned.keyboard.settings.RefreshableSettings
 import `in`.unsigned.keyboard.settings.RegistryFragment
 import `in`.unsigned.keyboard.settings.SettingsPalette
 import `in`.unsigned.keyboard.settings.SettingsSearchFragment
+import `in`.unsigned.keyboard.settings.SignSettingsFragment
 import `in`.unsigned.keyboard.settings.ThemeEditorFragment
 import `in`.unsigned.keyboard.settings.ThemesFragment
 import `in`.unsigned.keyboard.settings.ToolbarActionsFragment
@@ -99,6 +100,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun openPage(intent: Intent?) = when (intent?.getStringExtra(EXTRA_PAGE)) {
         PAGE_VOICE -> showVoice()
+        PAGE_SIGN -> showSign()
         PAGE_TRANSLATE -> showTranslate()
         else -> {}
     }
@@ -195,6 +197,7 @@ class SettingsActivity : AppCompatActivity() {
             "backup" -> BackupRestoreFragment()
             "toolbar" -> ToolbarActionsFragment()
             "voice" -> VoiceSettingsFragment()
+            "sign" -> SignSettingsFragment()
             "translate" -> TranslateSettingsFragment()
             "themes" -> ThemesFragment()
             "personal_dictionary" -> PersonalDictionaryFragment()
@@ -212,6 +215,7 @@ class SettingsActivity : AppCompatActivity() {
     }, "registry")
 
     internal fun showVoice() = openSettingsPage(VoiceSettingsFragment(), "voice")
+    internal fun showSign() = openSettingsPage(SignSettingsFragment(), "sign")
     internal fun showTranslate() = openSettingsPage(TranslateSettingsFragment(), "translate")
     internal fun showPersonalDictionary() = openSettingsPage(PersonalDictionaryFragment(), "personal_dictionary")
     internal fun showToolbarActions() = openSettingsPage(ToolbarActionsFragment(), "toolbar_actions")
@@ -227,6 +231,7 @@ class SettingsActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PAGE = "in.unsigned.keyboard.extra.PAGE"
         const val PAGE_VOICE = "voice"
+        const val PAGE_SIGN = "sign"
         const val PAGE_TRANSLATE = "translate"
     }
 }

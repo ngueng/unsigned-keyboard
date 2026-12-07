@@ -68,8 +68,24 @@ import `in`.unsigned.keyboard.packs.InputMethodInfo
 import `in`.unsigned.keyboard.packs.PackRepository
 import `in`.unsigned.keyboard.theme.AppTheme
 import `in`.unsigned.keyboard.theme.KeyboardTheme
+import `in`.unsigned.keyboard.panels.SignPanel
 import `in`.unsigned.keyboard.panels.TranslateBar
 import `in`.unsigned.keyboard.panels.VoicePanel
+import `in`.unsigned.keyboard.sign.CAMERA_FACING_FRONT
+import `in`.unsigned.keyboard.sign.PREF_SIGN_CAMERA_FACING
+import `in`.unsigned.keyboard.sign.PREF_SIGN_CONFIDENCE
+import `in`.unsigned.keyboard.sign.PREF_SIGN_COOLDOWN_MS
+import `in`.unsigned.keyboard.sign.PREF_SIGN_HOLD_MS
+import `in`.unsigned.keyboard.sign.PREF_SIGN_UPPERCASE
+import `in`.unsigned.keyboard.sign.SIGN_PREF_PACK_DEFAULT
+import `in`.unsigned.keyboard.sign.SignCommit
+import `in`.unsigned.keyboard.sign.SignInput
+import `in`.unsigned.keyboard.sign.SignModels
+import `in`.unsigned.keyboard.sign.SignPermissionActivity
+import `in`.unsigned.keyboard.sign.SignStep
+import `in`.unsigned.keyboard.sign.SignTarget
+import `in`.unsigned.keyboard.sign.signBlockedReason
+import `in`.unsigned.keyboard.sign.signInsertion
 import `in`.unsigned.keyboard.translate.LanguagePair
 import `in`.unsigned.keyboard.translate.PREF_TRANSLATE_PAIR
 import `in`.unsigned.keyboard.translate.TRANSLATE_MAX_CHARS
@@ -102,6 +118,10 @@ class UnsignedKeyboardService : InputMethodService() {
     private var editPanel: EditPanel? = null
     private var voicePanel: VoicePanel? = null
     private var voice: VoiceInput? = null
+    private var signPanel: SignPanel? = null
+    private var signInput: SignInput? = null
+    private var signTargetField: SignTarget? = null
+    private var signState: SignInput.State = SignInput.State.Idle
     /** Changes whenever an input session starts or ends, so a late transcript can't land elsewhere. */
     private var inputGeneration = 0L
     private var overlayState: OverlayState = OverlayState.Keyboard
@@ -345,6 +365,7 @@ class UnsignedKeyboardService : InputMethodService() {
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
         super.onStartInput(info, restarting)
         cancelVoice()
+        stopSign()
         endTranslate()
         inputGeneration++
         inputSession = true
@@ -487,6 +508,7 @@ class UnsignedKeyboardService : InputMethodService() {
 
     private fun hidePanel() {
         if (overlayState == OverlayState.Panel(OverlayState.PanelKind.VOICE)) voice?.cancel()
+        if (overlayState == OverlayState.Panel(OverlayState.PanelKind.SIGN)) stopSign()
         endSearch()
         if (!::panelFrame.isInitialized || panelFrame.visibility == View.GONE) {
             if (overlayState.isPanel) overlayState = OverlayState.Keyboard
@@ -957,6 +979,8 @@ class UnsignedKeyboardService : InputMethodService() {
         translateHandler.removeCallbacksAndMessages(null)
         voice?.release()
         voice = null
+        stopSign()
+        signInput = null
         endTranslate()
         endSelectionActions()
         endWordStyles()
@@ -1075,6 +1099,7 @@ class UnsignedKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         cancelVoice()
+        stopSign()
         endTranslate()
         if (::keyboardView.isInitialized) keyboardView.cancelGesture()
         clearSwipe()
@@ -1098,6 +1123,7 @@ class UnsignedKeyboardService : InputMethodService() {
     override fun onFinishInput() {
         super.onFinishInput()
         cancelVoice()
+        stopSign()
         endTranslate()
         endSelectionActions()
         endWordStyles()
@@ -1154,6 +1180,8 @@ class UnsignedKeyboardService : InputMethodService() {
         // A recording never survives the view being rebuilt (rotation, theme, size).
         cancelVoice()
         voicePanel = null
+        stopSign()
+        signPanel = null
         endTranslate()
         translateBar = null
         endSelectionActions()
@@ -1233,6 +1261,7 @@ class UnsignedKeyboardService : InputMethodService() {
                 enabled = when (action) {
                     ToolbarAction.INCOGNITO -> !incognitoRequired
                     ToolbarAction.VOICE -> voiceBlocked() == null
+                    ToolbarAction.SIGN -> signBlocked() == null
                     ToolbarAction.TRANSLATE -> translateBlocked() == null
                     else -> true
                 }
@@ -1252,6 +1281,7 @@ class UnsignedKeyboardService : InputMethodService() {
             ToolbarAction.UNDO -> editCommand(EditCommand.UNDO, false)
             ToolbarAction.REDO -> editCommand(EditCommand.REDO, false)
             ToolbarAction.VOICE -> startVoice()
+            ToolbarAction.SIGN -> startSign()
             ToolbarAction.TRANSLATE -> when (searchTarget) {
                 SEARCH_TRANSLATE, SEARCH_SELECTION -> closeSearch()
                 else -> {
@@ -1321,6 +1351,98 @@ class UnsignedKeyboardService : InputMethodService() {
     }
 
     private fun cancelVoice() { voice?.cancel() }
+
+    private fun signBlocked(): String? =
+        signBlockedReason(currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL, incognito)
+            ?: if (!inputSession) "No text field is active" else null
+
+    private fun signTarget() = currentInputEditorInfo.let { SignTarget(inputGeneration, it?.packageName, it?.fieldId ?: 0, it?.inputType ?: 0) }
+
+    private val signListener = object : SignInput.Listener {
+        override fun onStateChanged(state: SignInput.State) {
+            signState = state
+            val panel = signPanel ?: return
+            if (panel.parent === panelFrame && panelFrame.visibility == View.VISIBLE) panel.renderState(state)
+        }
+
+        override fun onRecognitionStep(step: SignStep) {
+            val panel = signPanel ?: return
+            if (panel.parent === panelFrame && panelFrame.visibility == View.VISIBLE) panel.renderStep(step)
+            val commit = step.commit ?: return
+            val target = signTargetField ?: return
+            if (!inputSession || target != signTarget() || signBlocked() != null) return
+            when (commit) {
+                is SignCommit.Text -> {
+                    val ic = currentInputConnection ?: return
+                    val insertion = signInsertion(commit.value, ic.getTextBeforeCursor(1, 0)) ?: return
+                    commitPanelText(insertion)
+                }
+                SignCommit.Backspace -> delete()
+            }
+        }
+    }
+
+    private fun handleSignAction() {
+        val state = signState
+        hidePanel()
+        when (state) {
+            SignInput.State.NoPermission -> startActivity(
+                Intent(this, SignPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            SignInput.State.NoModel -> startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_PAGE, SettingsActivity.PAGE_SIGN)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            )
+            else -> {}
+        }
+    }
+
+    private fun startSign() {
+        val panel = signPanel ?: SignPanel(
+            context = this,
+            palette = keyboardView.colors,
+            onFlipCamera = { signInput?.flipCamera() },
+            onSpace = { commitPanelText(" ") },
+            onBackspace = { delete() },
+            onAction = { handleSignAction() },
+            onClose = { hidePanel() },
+            onSurfaceChanged = { surface -> signInput?.attachPreview(surface) },
+        ).also { signPanel = it }
+        showPanel(panel, OverlayState.PanelKind.SIGN)
+        val blocked = signBlocked()
+        if (blocked != null) {
+            signState = SignInput.State.Error(blocked)
+            panel.renderState(signState)
+            return
+        }
+        val model = SignModels.selected(this, prefs.getString(SignModels.PREF_MODEL, null))
+        if (model == null) {
+            signState = SignInput.State.NoModel
+            panel.renderState(signState)
+            return
+        }
+        val holdOverride = prefs.getString(PREF_SIGN_HOLD_MS, SIGN_PREF_PACK_DEFAULT)?.takeIf { it != SIGN_PREF_PACK_DEFAULT }?.toIntOrNull()
+        val cooldownOverride = prefs.getString(PREF_SIGN_COOLDOWN_MS, SIGN_PREF_PACK_DEFAULT)?.takeIf { it != SIGN_PREF_PACK_DEFAULT }?.toIntOrNull()
+        val confOverride = prefs.getString(PREF_SIGN_CONFIDENCE, SIGN_PREF_PACK_DEFAULT)?.takeIf { it != SIGN_PREF_PACK_DEFAULT }?.toFloatOrNull()
+        val upperOverride = when (prefs.getString(PREF_SIGN_UPPERCASE, SIGN_PREF_PACK_DEFAULT)) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+        val options = model.options.withOverrides(confOverride, holdOverride, cooldownOverride, upperOverride)
+        val front = prefs.getString(PREF_SIGN_CAMERA_FACING, CAMERA_FACING_FRONT) != "back"
+        signTargetField = signTarget()
+        val input = signInput ?: SignInput(applicationContext, signListener).also { signInput = it }
+        input.start(model, options, front)
+        panel.currentSurfaceTexture()?.let { input.attachPreview(it) }
+    }
+
+    private fun stopSign() {
+        signInput?.stop()
+        signTargetField = null
+        signState = SignInput.State.Idle
+    }
 
     // Translate panel: the keys type into the bar (searchTyped); translations replace the
     // panel's previous translation in the field while it is still right before the cursor.

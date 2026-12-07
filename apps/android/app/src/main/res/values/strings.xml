@@ -259,9 +259,11 @@
     <string name="registry_status_installed">Installed %1$s. Packs work offline.</string>
     <string name="registry_kind_voice">voice model</string>
     <string name="registry_kind_translation">translation model</string>
+    <string name="registry_kind_sign">sign language model</string>
     <string name="registry_err_model_deps">Models cannot depend on other packs</string>
     <string name="registry_privacy_voice">Speech is recognised on this device; audio is never uploaded.</string>
     <string name="registry_privacy_translation">Text is translated on this device; it is never uploaded.</string>
+    <string name="registry_privacy_sign">Video frames are processed on this device; camera data is never uploaded.</string>
     <string name="registry_model_details">%1$s\nVersion %2$s · %3$s\nLanguages: %4$s\n%5$d MiB (%6$d bytes)\nSHA-256: %7$s\n\nLicence: %8$s\n%9$s\n\nInstalled: %10$s. %11$s</string>
     <string name="registry_download_mib">Download %1$d MiB</string>
     <string name="registry_downloading_model">Downloading %1$s %2$d%%</string>

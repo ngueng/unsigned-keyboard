@@ -19,6 +19,7 @@ enum class ToolbarAction(
     UNDO("undo", R.string.edit_undo, R.drawable.ic_kb_undo, false),
     REDO("redo", R.string.edit_redo, R.drawable.ic_kb_redo, false),
     VOICE("voice", R.string.toolbar_voice, R.drawable.ic_kb_mic, true),
+    SIGN("sign", R.string.toolbar_sign, R.drawable.ic_kb_sign, false),
     TRANSLATE("translate", R.string.toolbar_translate, R.drawable.ic_kb_translate, true);
 
     companion object {

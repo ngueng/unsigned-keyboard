@@ -16,6 +16,7 @@ import `in`.unsigned.keyboard.packs.PackRepository
 import `in`.unsigned.keyboard.registry.CatalogSignature
 import `in`.unsigned.keyboard.registry.RegistryClient
 import `in`.unsigned.keyboard.registry.RegistryPack
+import `in`.unsigned.keyboard.sign.SignModels
 import `in`.unsigned.keyboard.translate.TranslationModels
 import `in`.unsigned.keyboard.voice.VoiceModels
 import kotlinx.coroutines.CancellationException
@@ -265,19 +266,32 @@ class RegistryFragment : PreferenceFragmentCompat() {
         }, { download(plan) })
     }
 
-    /** Installed voice and translation models: id -> version. */
+    /** Installed voice, sign-language, and translation models: id -> version. */
     private fun installedModels(): Map<String, String> {
         val context = requireContext()
         return VoiceModels.installed(context).associate { it.id to it.version } +
+            SignModels.installed(context).associate { it.id to it.version } +
             TranslationModels.installed(context).associate { it.id to it.version }
     }
 
-    private fun modelLabel(pack: RegistryPack) = getString(if (pack.voiceModel) R.string.registry_kind_voice else R.string.registry_kind_translation)
+    private fun modelLabel(pack: RegistryPack) = getString(
+        when {
+            pack.voiceModel -> R.string.registry_kind_voice
+            pack.signModel -> R.string.registry_kind_sign
+            else -> R.string.registry_kind_translation
+        }
+    )
 
     private fun modelDetails(pack: RegistryPack) {
         require(pack.install == listOf(pack.id to pack.version)) { getString(R.string.registry_err_model_deps) }
         val current = installedModels()[pack.id]
-        val privacy = getString(if (pack.voiceModel) R.string.registry_privacy_voice else R.string.registry_privacy_translation)
+        val privacy = getString(
+            when {
+                pack.voiceModel -> R.string.registry_privacy_voice
+                pack.signModel -> R.string.registry_privacy_sign
+                else -> R.string.registry_privacy_translation
+            }
+        )
         val sizeMib = pack.size / (1024 * 1024)
         val dialog = MaterialAlertDialogBuilder(requireContext()).setTitle(pack.name)
             .setMessage(getString(
@@ -297,7 +311,11 @@ class RegistryFragment : PreferenceFragmentCompat() {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(getString(R.string.registry_download_mib, sizeMib)) { _, _ -> downloadModel(pack) }
         if (current != null) dialog.setNeutralButton(R.string.registry_remove) { _, _ ->
-            if (pack.voiceModel) VoiceModels.remove(requireContext(), pack.id) else TranslationModels.remove(requireContext(), pack.id)
+            when {
+                pack.voiceModel -> VoiceModels.remove(requireContext(), pack.id)
+                pack.signModel -> SignModels.remove(requireContext(), pack.id)
+                else -> TranslationModels.remove(requireContext(), pack.id)
+            }
             render()
         }
         dialog.show()
@@ -308,9 +326,18 @@ class RegistryFragment : PreferenceFragmentCompat() {
         val context = requireContext().applicationContext
         val errOff = getString(R.string.registry_err_off)
         val voice = pack.voiceModel
+        val sign = pack.signModel
         request({ transport ->
-            if (voice) VoiceModels.clearTemp(context) else TranslationModels.clearTemp(context)
-            val target = if (voice) VoiceModels.tempFile(context) else TranslationModels.tempFile(context)
+            when {
+                voice -> VoiceModels.clearTemp(context)
+                sign -> SignModels.clearTemp(context)
+                else -> TranslationModels.clearTemp(context)
+            }
+            val target = when {
+                voice -> VoiceModels.tempFile(context)
+                sign -> SignModels.tempFile(context)
+                else -> TranslationModels.tempFile(context)
+            }
             var percent = -1
             transport.downloadToFile(pack.hash, pack.size, RegistryPack.maxBytes(pack.kind), target) { done ->
                 val next = (done.toLong() * 100 / pack.size).toInt()
@@ -320,13 +347,14 @@ class RegistryFragment : PreferenceFragmentCompat() {
                 }
             }
             check(enabled) { errOff }
-            if (voice) {
-                VoiceModels.install(context, target, pack.id, pack.version).let { it.id to "${it.name} ${it.version}" }
-            } else {
-                TranslationModels.install(context, target, pack.id, pack.version).let { it.id to "${it.name} ${it.version}" }
+            when {
+                voice -> VoiceModels.install(context, target, pack.id, pack.version).let { it.id to "${it.name} ${it.version}" }
+                sign -> SignModels.install(context, target, pack.id, pack.version).let { it.id to "${it.name} ${it.version}" }
+                else -> TranslationModels.install(context, target, pack.id, pack.version).let { it.id to "${it.name} ${it.version}" }
             }
         }, { (id, label) ->
             if (voice && prefs.getString(VoiceModels.PREF_MODEL, null) == null) prefs.edit().putString(VoiceModels.PREF_MODEL, id).apply()
+            if (sign && prefs.getString(SignModels.PREF_MODEL, null) == null) prefs.edit().putString(SignModels.PREF_MODEL, id).apply()
             status = getString(R.string.registry_status_model_installed, modelLabel(pack), label)
             render()
         }, { downloadModel(pack) })

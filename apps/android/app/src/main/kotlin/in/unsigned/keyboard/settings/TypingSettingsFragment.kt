@@ -217,6 +217,11 @@ class TypingSettingsFragment : Fragment(), RefreshableSettings {
                 tagKey = "voice_page",
             ) { activity?.showVoice() }
             navRow(
+                label = getString(R.string.toolbar_sign),
+                desc = getString(R.string.settings_sign_summary),
+                tagKey = "sign_page",
+            ) { activity?.showSign() }
+            navRow(
                 label = getString(R.string.toolbar_translate),
                 desc = getString(R.string.settings_translate_summary),
                 tagKey = "translate_page",

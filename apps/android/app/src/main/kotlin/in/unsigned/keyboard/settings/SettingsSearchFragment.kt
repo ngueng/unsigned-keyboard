@@ -104,7 +104,7 @@ class SettingsSearchFragment : Fragment() {
         "suggestions", "next_word_prediction", "emoji_suggestions", PREF_SECONDARY_LANGUAGE,
         "autocorrect", "auto_capitalization", "double_space_period", "autospace_punctuation",
         "smart_key_hit_bias", "swipe_typing", "swipe_trail", "swipe_sensitivity",
-        "voice_page", "translate_page", "personal_dictionary", "blocked_words", "block_offensive_words" -> "typing"
+        "voice_page", "sign_page", "translate_page", "personal_dictionary", "blocked_words", "block_offensive_words" -> "typing"
         "vibration", "vibration_strength", "sound", "sound_volume", "key_preview", "digit_hints",
         "long_press_delay_steps", "gesture_delete", "space_cursor", "backspace_undoes_paste",
         "show_soft_keyboard_hardware", "hardware_shortcuts" -> "keys"

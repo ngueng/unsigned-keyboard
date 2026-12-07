@@ -138,7 +138,7 @@ internal sealed interface StripState {
 
 /** Exclusive overlay state for [UnsignedKeyboardService]: either raw keys, a full panel, or an inline bar. */
 internal sealed interface OverlayState {
-    enum class PanelKind { EMOJI, CLIPBOARD, EDIT, VOICE }
+    enum class PanelKind { EMOJI, CLIPBOARD, EDIT, VOICE, SIGN }
     enum class BarKind { EMOJI_SEARCH, CLIPBOARD_SEARCH, TRANSLATE, WORD_STYLE, SELECTION_ACTION }
 
     data object Keyboard : OverlayState

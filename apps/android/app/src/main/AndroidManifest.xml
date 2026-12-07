@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Voice typing only, requested when the mic key is first used; audio stays on the device. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Sign language input only, requested when sign input is first used; frames stay on the device. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".backup.KeyboardApplication"
@@ -36,6 +39,14 @@
         <!-- Asks for the microphone on behalf of the input method (IMEs cannot show the prompt). -->
         <activity
             android:name=".voice.VoicePermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Asks for the camera on behalf of the input method (IMEs cannot show the prompt). -->
+        <activity
+            android:name=".sign.SignPermissionActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
